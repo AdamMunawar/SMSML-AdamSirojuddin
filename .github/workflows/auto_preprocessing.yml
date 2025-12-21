@@ -25,24 +25,21 @@ jobs:
         with:
           python-version: '3.9'
 
-      # 3. Install Library (Sesuai script Anda)
+      # 3. Install Library 
       - name: Install Dependencies
         run: |
           pip install pandas numpy scikit-learn
 
-      # 4. JALANKAN SCRIPT ANDA
       - name: Run Automate Script
         run: |
           cd preprocessing
           # GANTI NAMA FILE DI BAWAH INI SESUAI FILE ANDA:
           python automate.py 
 
-      # 5. Cek apakah ada file baru (Debugging)
       - name: Check Output
         run: |
           ls -R preprocessing
 
-      # 6. COMMIT & PUSH BALIK (Syarat Wajib Advanced)
       - name: Commit and Push Clean Data
         run: |
           git config --global user.name "github-actions[bot]"

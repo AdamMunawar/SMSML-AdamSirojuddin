@@ -60,14 +60,10 @@ def train_model(data_dir, n_estimators, max_depth):
             json.dump(metrics_data, f, indent=4)
         mlflow.log_artifact(json_path)
         
-        # --- PERUBAHAN UTAMA DI SINI ---
         signature = infer_signature(X_train, predictions)
         
-        # 1. Tetap Log ke Cloud (Untuk syarat kelulusan)
         mlflow.sklearn.log_model(clf, "model", signature=signature)
         
-        # 2. SIMPAN KE DISK LOKAL (Untk Docker Build - Anti Error S3)
-        # Hapus folder lama jika ada agar tidak conflict
         local_model_path = "model_docker_staging"
         if os.path.exists(local_model_path):
             shutil.rmtree(local_model_path)

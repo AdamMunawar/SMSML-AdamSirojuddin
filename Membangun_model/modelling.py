@@ -12,7 +12,7 @@ from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import accuracy_score, f1_score
 from sklearn.model_selection import train_test_split
 from mlflow.models.signature import infer_signature
-import dagshub # Library wajib
+import dagshub 
 
 def train_model(data_dir, n_estimators, max_depth):
     print(f"[INFO] Memulai Training. Folder Data: {data_dir}")
@@ -47,7 +47,6 @@ def train_model(data_dir, n_estimators, max_depth):
         return
 
     # --- 3. TRAINING & TRACKING ---
-    # Kita TIDAK pakai autolog() agar memenuhi syarat Advanced (Manual Logging)
     with mlflow.start_run(run_name="RandomForest_Manual_Log"):
         
         # A. Log Parameter (Manual)
@@ -93,7 +92,7 @@ def train_model(data_dir, n_estimators, max_depth):
         plot_path = os.path.join(local_output_dir, "confusion_matrix.png")
         plt.savefig(plot_path)
         plt.close()
-        mlflow.log_artifact(plot_path) # Upload ke DagsHub
+        mlflow.log_artifact(plot_path) 
 
         # F. Log Model (MLflow format)
         signature = infer_signature(X_train, predictions)
