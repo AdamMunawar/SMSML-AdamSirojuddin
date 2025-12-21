@@ -1,4 +1,3 @@
-# Workflow-CI/MLProject/modelling.py
 import argparse
 import pandas as pd
 import os
@@ -13,7 +12,6 @@ from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import accuracy_score, f1_score
 from sklearn.model_selection import train_test_split
 from mlflow.models.signature import infer_signature
-import dagshub
 
 def train_model(data_dir, n_estimators, max_depth):
     print(f"[INFO] Memulai Training. Folder Data: {data_dir}")
@@ -22,12 +20,12 @@ def train_model(data_dir, n_estimators, max_depth):
     local_output_dir = "local_artifacts"
     os.makedirs(local_output_dir, exist_ok=True)
 
-    # --- SETUP DAGSHUB ---
-    # Kita inisialisasi, tapi tidak memaksa set_experiment di sini
-    # Biarkan CLI yang menentukan nama eksperimennya
-    dagshub.init(repo_owner='AdamMunawar', 
-                 repo_name='SMSML_Muhammad-Adam-Sirojuddin-Munawar', 
-                 mlflow=True)
+    # dagshub.init(repo_owner='AdamMunawar', 
+    #              repo_name='SMSML_Muhammad-Adam-Sirojuddin-Munawar', 
+    #              mlflow=True)
+
+    tracking_uri = os.getenv("MLFLOW_TRACKING_URI", "https://dagshub.com/AdamMunawar/SMSML_Muhammad-Adam-Sirojuddin-Munawar.mlflow")
+    mlflow.set_tracking_uri(tracking_uri)
     
     # --- LOAD DATA ---
     try:
@@ -41,13 +39,7 @@ def train_model(data_dir, n_estimators, max_depth):
         return
 
     # --- TRAINING & TRACKING ---
-    # PERBAIKAN: Gunakan nested=True atau biarkan kosong agar mendeteksi run dari CLI
-    # Jika dijalankan via 'mlflow run', dia akan pakai Run ID yang sudah ada.
-    # Jika dijalankan manual 'python ...', dia akan bikin run baru.
-    
     print("[INFO] Memulai MLflow Run...")
-    
-    # Hapus argumen 'run_name' agar tidak konflik dengan ID dari CLI
     with mlflow.start_run():
         
         # A. Log Parameter
@@ -84,15 +76,16 @@ def train_model(data_dir, n_estimators, max_depth):
         plt.close()
         mlflow.log_artifact(plot_path)
 
-        # F. Log Model & SIMPAN RUN ID (WAJIB BUAT DOCKER)
+        # F. Log Model & SIMPAN RUN ID 
         signature = infer_signature(X_train, predictions)
         mlflow.sklearn.log_model(clf, "model", signature=signature)
         
-        # --- PENTING: ID UNTUK CI/CD ---
-        run_id = mlflow.active_run().info.run_id
-        with open("last_run_id.txt", "w") as f:
-            f.write(run_id)
-        print(f"[CI-CD] Run ID disimpan ke last_run_id.txt: {run_id}")
+        run = mlflow.active_run()
+        if run:
+             run_id = run.info.run_id
+             with open("last_run_id.txt", "w") as f:
+                 f.write(run_id)
+             print(f"[CI-CD] Run ID disimpan ke last_run_id.txt: {run_id}")
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
