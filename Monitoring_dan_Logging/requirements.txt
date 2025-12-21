@@ -1,5 +1,0 @@
-prometheus-client
-flask
-joblib
-pandas
-scikit-learn
