@@ -1,0 +1,11 @@
+digest: 5b4a5831
+name: dataset
+profile: '{"num_rows": 361, "num_elements": 2166}'
+schema: '{"mlflow_colspec": [{"type": "double", "name": "pm10", "required": true},
+  {"type": "double", "name": "pm25", "required": true}, {"type": "double", "name":
+  "so2", "required": true}, {"type": "double", "name": "co", "required": true}, {"type":
+  "double", "name": "o3", "required": true}, {"type": "double", "name": "no2", "required":
+  true}]}'
+source: '{"tags": {"mlflow.user": "ASUS", "mlflow.source.name": "modelling.py", "mlflow.source.type":
+  "LOCAL", "mlflow.source.git.commit": "d49c49cc5156cb349beb301380e8f962e1fd8fe7"}}'
+source_type: code

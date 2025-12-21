@@ -1,0 +1,10 @@
+{
+    "best_params": {
+        "max_depth": 20,
+        "n_estimators": 50
+    },
+    "metrics": {
+        "accuracy": 0.9695290858725761,
+        "f1_score": 0.9673674804986757
+    }
+}

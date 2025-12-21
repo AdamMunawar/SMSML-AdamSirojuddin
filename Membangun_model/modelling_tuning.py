@@ -1,139 +1,110 @@
-# Membangun_model/modelling_tuning.py
 import argparse
 import pandas as pd
 import os
 import json
+import shutil
 import joblib
 import matplotlib.pyplot as plt
 import seaborn as sns
-from sklearn.metrics import confusion_matrix, classification_report
+from sklearn.metrics import confusion_matrix, accuracy_score, f1_score
 import mlflow
 import mlflow.sklearn
 from sklearn.ensemble import RandomForestClassifier
-from sklearn.metrics import accuracy_score, f1_score
 from sklearn.model_selection import train_test_split, GridSearchCV
 from mlflow.models.signature import infer_signature
-import dagshub
 
-def train_tuning(data_dir):
+def train_and_tune_model(data_dir):
     print(f"[INFO] Memulai Hyperparameter Tuning. Folder Data: {data_dir}")
     
-    # --- 0. SETUP OUTPUT LOKAL ---
     local_output_dir = "local_artifacts_tuning"
     os.makedirs(local_output_dir, exist_ok=True)
+    tracking_uri = os.getenv("MLFLOW_TRACKING_URI")
+    if tracking_uri:
+        mlflow.set_tracking_uri(tracking_uri)
+        print(f"[INFO] Terdeteksi Cloud URI. Tracking ke: DagsHub")
+    else:
+        mlflow.set_tracking_uri("") 
+        print(f"[INFO] Tidak ada Cloud URI. Tracking ke: LOCALHOST")
 
-    # --- 1. SETUP DAGSHUB ---
-    dagshub.init(repo_owner='AdamMunawar', 
-                 repo_name='SMSML_Muhammad-Adam-Sirojuddin-Munawar', 
-                 mlflow=True)
+    # --- LOAD DATA (Robust Path Check) ---
+    path_root = os.path.join(data_dir, "clean_datasets.csv")
+    path_subfolder = os.path.join(data_dir, "AirQualityJakarta_preprocessing", "clean_datasets.csv")
     
-    # Set Experiment terpisah agar rapi
-    mlflow.set_experiment("Jakarta_Air_Quality_Tuning")
-    
-    # --- 2. LOAD DATA ---
-    try:
-        data_path = os.path.join(data_dir, "clean_datasets.csv")
-        print(f"[INFO] Membaca data: {data_path}")
-        df = pd.read_csv(data_path)
-        
-        X = df.drop(columns=['target', 'category', 'date', 'station', 'critical_pollutant_parameter', 'max', '_id', 'data_period'], errors='ignore')
-        y = df['target']
-        
-        X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42, stratify=y)
-        
-    except FileNotFoundError:
-        print(f"[ERROR] File clean_datasets.csv tidak ditemukan di {data_dir}")
+    if os.path.exists(path_root):
+        data_path = path_root
+    elif os.path.exists(path_subfolder):
+        data_path = path_subfolder
+    else:
+        print(f"[ERROR] File clean_datasets.csv tidak ditemukan di {path_root} atau {path_subfolder}")
         return
 
-    # --- 3. MULAI TUNING & TRACKING ---
-    with mlflow.start_run(run_name="RandomForest_GridSearch"):
+    try:
+        df = pd.read_csv(data_path)
+        X = df.drop(columns=['target', 'category', 'date', 'station', 'critical_pollutant_parameter', 'max', '_id', 'data_period'], errors='ignore')
+        y = df['target']
+        X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42, stratify=y)
+    except Exception as e:
+        print(f"[ERROR] Gagal membaca data: {e}")
+        return
+
+    print("[INFO] Memulai Tuning dengan GridSearchCV...")
+
+    # MANUAL LOGGING
+    with mlflow.start_run(run_name="RF_Hyperparameter_Tuning"):
         
-        print("[INFO] Sedang melakukan Grid Search (ini mungkin memakan waktu)...")
-        
-        # A. Definisi Grid Parameter
+        # 1. Grid Search
+        rf = RandomForestClassifier(random_state=42)
         param_grid = {
-            'n_estimators': [50, 100],
-            'max_depth': [10, 20, None],
-            'min_samples_split': [2, 5]
+            'n_estimators': [50, 100],     #
+            'max_depth': [10, 20]
         }
         
-        rf = RandomForestClassifier(random_state=42)
-        
-        # Jalankan Grid Search (CV=3 biar agak cepat)
-        grid_search = GridSearchCV(estimator=rf, param_grid=param_grid, cv=3, n_jobs=-1, verbose=1)
+        grid_search = GridSearchCV(estimator=rf, param_grid=param_grid, cv=3, scoring='accuracy', verbose=1)
         grid_search.fit(X_train, y_train)
         
-        # Ambil Model Terbaik
         best_model = grid_search.best_estimator_
         best_params = grid_search.best_params_
+        print(f"[RESULT] Parameter Terbaik: {best_params}")
         
-        print(f"[INFO] Tuning Selesai. Params Terbaik: {best_params}")
-
-        # B. Log Parameter Terbaik (Manual - Syarat Advanced)
-        mlflow.log_params(best_params)
-        
-        # C. Evaluasi Model Terbaik
+        # 2. Log Metrics & Params (Manual)
+        for param_name, param_value in best_params.items():
+            mlflow.log_param(f"best_{param_name}", param_value)
+            
         predictions = best_model.predict(X_test)
         acc = accuracy_score(y_test, predictions)
         f1 = f1_score(y_test, predictions, average='weighted')
         
-        print(f"[RESULT] Best Accuracy: {acc:.4f} | F1-Score: {f1:.4f}")
-        
-        # D. Log Metrics (Manual)
         mlflow.log_metric("accuracy", acc)
         mlflow.log_metric("f1_score", f1)
-        
-        # Simpan Model Lokal
-        joblib.dump(best_model, os.path.join(local_output_dir, "best_model_rf.joblib"))
 
-        # E. Artifact 1: Tuning Results (JSON)
-        tuning_info = {
+        # A. Artefak JSON: "metric_info.json"
+        metrics_data = {
             "best_params": best_params,
-            "best_accuracy": acc,
-            "best_f1": f1,
-            "grid_searched": param_grid
+            "metrics": {"accuracy": acc, "f1_score": f1}
         }
-        json_path = os.path.join(local_output_dir, "tuning_results.json")
+        json_path = os.path.join(local_output_dir, "metric_info.json") 
         with open(json_path, "w") as f:
-            json.dump(tuning_info, f, indent=4)
+            json.dump(metrics_data, f, indent=4)
         mlflow.log_artifact(json_path)
         
-        # F. Artifact 2: Confusion Matrix (Image)
+        # B. Artefak Gambar: "training_confusion_matrix.png"
         plt.figure(figsize=(8, 6))
-        cm = confusion_matrix(y_test, predictions)
-        sns.heatmap(cm, annot=True, fmt='d', cmap='Greens') # Pakai warna beda biar kelihatan bedanya
-        plt.title(f"Tuned Model CM (Acc: {acc:.2f})")
-        plt.ylabel('Actual')
-        plt.xlabel('Predicted')
-        plt.tight_layout()
-        
-        plot_path = os.path.join(local_output_dir, "confusion_matrix_tuned.png")
+        sns.heatmap(confusion_matrix(y_test, predictions), annot=True, fmt='d', cmap='Blues')
+        plt.title(f"Confusion Matrix (Tuned Acc: {acc:.2f})")
+        plot_path = os.path.join(local_output_dir, "training_confusion_matrix.png")
         plt.savefig(plot_path)
         plt.close()
         mlflow.log_artifact(plot_path)
 
-        # G. Artifact 3: Feature Importance (Bonus Artifact biar makin Advanced)
-        importances = best_model.feature_importances_
-        feature_names = X.columns
-        plt.figure(figsize=(10, 6))
-        sns.barplot(x=importances, y=feature_names)
-        plt.title("Feature Importance (Tuned Model)")
-        plt.tight_layout()
-        
-        fi_path = os.path.join(local_output_dir, "feature_importance.png")
-        plt.savefig(fi_path)
-        plt.close()
-        mlflow.log_artifact(fi_path)
-
-        # H. Log Model Akhir
+        # C. Log Model: Folder "model"
         signature = infer_signature(X_train, predictions)
-        mlflow.sklearn.log_model(best_model, "model_tuned", signature=signature)
+        mlflow.sklearn.log_model(best_model, "model", signature=signature)
         
-        print("[SUCCESS] Tuning selesai. Cek DagsHub untuk Artefak Lengkap!")
+        print("[SUCCESS] Tuning selesai. Struktur artefak disesuaikan dengan target.")
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--data_dir", type=str, default=".") 
     args = parser.parse_args()
     
-    train_tuning(args.data_dir)
+    train_and_tune_model(args.data_dir)

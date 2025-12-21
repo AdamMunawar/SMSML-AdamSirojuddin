@@ -1,0 +1,15 @@
+artifact_uri: file:///E:/SMSML-AdamSirojuddin/Membangun_model/mlruns/0/9a4a6911a8cb461cade7aad536c8d87c/artifacts
+end_time: 1766322060063
+entry_point_name: ''
+experiment_id: '0'
+lifecycle_stage: active
+run_id: 9a4a6911a8cb461cade7aad536c8d87c
+run_name: RF_Hyperparameter_Tuning
+run_uuid: 9a4a6911a8cb461cade7aad536c8d87c
+source_name: ''
+source_type: 4
+source_version: ''
+start_time: 1766321964974
+status: 3
+tags: []
+user_id: ASUS

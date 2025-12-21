@@ -1,0 +1,15 @@
+artifact_uri: file:///E:/SMSML-AdamSirojuddin/Membangun_model/mlruns/0/4312cbcc0fb041109971edb66b74fa79/artifacts
+end_time: 1766321158786
+entry_point_name: ''
+experiment_id: '0'
+lifecycle_stage: active
+run_id: 4312cbcc0fb041109971edb66b74fa79
+run_name: charming-elk-932
+run_uuid: 4312cbcc0fb041109971edb66b74fa79
+source_name: ''
+source_type: 4
+source_version: ''
+start_time: 1766321004617
+status: 3
+tags: []
+user_id: ASUS
