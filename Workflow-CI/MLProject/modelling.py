@@ -15,21 +15,21 @@ from sklearn.model_selection import train_test_split
 from mlflow.models.signature import infer_signature
 
 def train_model(data_dir, n_estimators, max_depth):
-    print(f"Memulai Training. Folder Data: {data_dir}")
+    print(f"[INFO] Memulai Training. Folder Data: {data_dir}")
     
     local_output_dir = "local_artifacts"
     os.makedirs(local_output_dir, exist_ok=True)
 
+    # --- LOGIKA OTOMATIS (HYBRID) ---
     tracking_uri = os.getenv("MLFLOW_TRACKING_URI")
-
     if tracking_uri:
         mlflow.set_tracking_uri(tracking_uri)
-        print(f"Tracking ke: DagsHub")
+        print(f"[INFO] Terdeteksi Cloud URI. Tracking ke: DagsHub")
     else:
         mlflow.set_tracking_uri("") 
-        print(f"Tracking ke: LOCALHOST (Folder ./mlruns)")
+        print(f"[INFO] Tidak ada Cloud URI. Tracking ke: LOCALHOST")
     
-    # --- LOAD DATA ---
+    # --- LOAD DATA (Robust Path Check) ---
     path_root = os.path.join(data_dir, "clean_datasets.csv")
     path_subfolder = os.path.join(data_dir, "AirQualityJakarta_preprocessing", "clean_datasets.csv")
     
@@ -38,11 +38,8 @@ def train_model(data_dir, n_estimators, max_depth):
     elif os.path.exists(path_subfolder):
         data_path = path_subfolder
     else:
-        print(f"[ERROR] File clean_datasets.csv tidak ditemukan!")
-        print(f"        Cek lokasi: {path_root} ATAU {path_subfolder}")
+        print(f"[ERROR] File clean_datasets.csv tidak ditemukan di {path_root} atau {path_subfolder}")
         return
-
-    print(f"[INFO] Membaca data dari: {data_path}")
 
     try:
         df = pd.read_csv(data_path)
@@ -50,12 +47,12 @@ def train_model(data_dir, n_estimators, max_depth):
         y = df['target']
         X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42, stratify=y)
     except Exception as e:
-        print(f"[ERROR] Gagal membaca CSV: {e}")
+        print(f"[ERROR] Gagal membaca data: {e}")
         return
 
     print("[INFO] Memulai MLflow Run...")
 
-    # Autolog
+    # WAJIB AUTOLOG (Syarat Basic Reviewer)
     mlflow.autolog() 
 
     with mlflow.start_run() as run:
@@ -64,7 +61,7 @@ def train_model(data_dir, n_estimators, max_depth):
         clf = RandomForestClassifier(n_estimators=n_estimators, max_depth=max_depth, random_state=42)
         clf.fit(X_train, y_train)
         
-        # --- MANUAL LOGGING ---
+        # --- MANUAL LOGGING (Syarat Advance) ---
         predictions = clf.predict(X_test)
         acc = accuracy_score(y_test, predictions)
         
@@ -83,14 +80,22 @@ def train_model(data_dir, n_estimators, max_depth):
         plt.close()
         mlflow.log_artifact(plot_path)
 
-        # Save Model Lokal (Penting untuk Docker Build)
+        # --- LOG MODEL (METODE "PAKSA" UPLOAD) ---
+        # Kita gunakan metode yang sama dengan tuning agar folder 'model' muncul sempurna
+        
         local_model_path = "model_docker_staging"
         if os.path.exists(local_model_path):
             shutil.rmtree(local_model_path)
         
         signature = infer_signature(X_train, predictions)
+        
+        # 1. Simpan ke harddisk lokal dulu (Penting buat Docker juga)
         mlflow.sklearn.save_model(clf, local_model_path, signature=signature)
-        print(f"[INFO] Model siap-build disimpan lokal di folder: {local_model_path}")
+        print(f"[INFO] Model disimpan lokal di: {local_model_path}")
+
+        # 2. Upload FOLDER tersebut ke DagsHub sebagai artifacts biasa
+        # Ini bypass bug S3 log_model
+        mlflow.log_artifacts(local_model_path, artifact_path="model")
         
         print(f"[INFO] Run Selesai.")
         

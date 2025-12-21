@@ -12,12 +12,15 @@ import mlflow.sklearn
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.model_selection import train_test_split, GridSearchCV
 from mlflow.models.signature import infer_signature
+from sklearn.utils import estimator_html_repr 
 
 def train_and_tune_model(data_dir):
     print(f"[INFO] Memulai Hyperparameter Tuning. Folder Data: {data_dir}")
     
     local_output_dir = "local_artifacts_tuning"
     os.makedirs(local_output_dir, exist_ok=True)
+
+    # --- LOGIKA OTOMATIS (HYBRID) ---
     tracking_uri = os.getenv("MLFLOW_TRACKING_URI")
     if tracking_uri:
         mlflow.set_tracking_uri(tracking_uri)
@@ -26,7 +29,7 @@ def train_and_tune_model(data_dir):
         mlflow.set_tracking_uri("") 
         print(f"[INFO] Tidak ada Cloud URI. Tracking ke: LOCALHOST")
 
-    # --- LOAD DATA (Robust Path Check) ---
+    # --- LOAD DATA ---
     path_root = os.path.join(data_dir, "clean_datasets.csv")
     path_subfolder = os.path.join(data_dir, "AirQualityJakarta_preprocessing", "clean_datasets.csv")
     
@@ -49,13 +52,12 @@ def train_and_tune_model(data_dir):
 
     print("[INFO] Memulai Tuning dengan GridSearchCV...")
 
-    # MANUAL LOGGING
     with mlflow.start_run(run_name="RF_Hyperparameter_Tuning"):
         
         # 1. Grid Search
         rf = RandomForestClassifier(random_state=42)
         param_grid = {
-            'n_estimators': [50, 100],     #
+            'n_estimators': [50, 100],
             'max_depth': [10, 20]
         }
         
@@ -76,8 +78,10 @@ def train_and_tune_model(data_dir):
         
         mlflow.log_metric("accuracy", acc)
         mlflow.log_metric("f1_score", f1)
+        
+        # --- ARTEFAK MANUAL LENGKAP ---
 
-        # A. Artefak JSON: "metric_info.json"
+        # A. Artefak JSON
         metrics_data = {
             "best_params": best_params,
             "metrics": {"accuracy": acc, "f1_score": f1}
@@ -87,7 +91,7 @@ def train_and_tune_model(data_dir):
             json.dump(metrics_data, f, indent=4)
         mlflow.log_artifact(json_path)
         
-        # B. Artefak Gambar: "training_confusion_matrix.png"
+        # B. Artefak Gambar Confusion Matrix
         plt.figure(figsize=(8, 6))
         sns.heatmap(confusion_matrix(y_test, predictions), annot=True, fmt='d', cmap='Blues')
         plt.title(f"Confusion Matrix (Tuned Acc: {acc:.2f})")
@@ -96,11 +100,30 @@ def train_and_tune_model(data_dir):
         plt.close()
         mlflow.log_artifact(plot_path)
 
-        # C. Log Model: Folder "model"
+        # C. Artefak HTML Estimator
+        try:
+            html_content = estimator_html_repr(best_model)
+            html_path = os.path.join(local_output_dir, "estimator.html")
+            with open(html_path, "w", encoding="utf-8") as f:
+                f.write(html_content)
+            mlflow.log_artifact(html_path)
+        except Exception as e:
+            print(f"[WARN] Gagal membuat estimator.html: {e}")
+
+        # D. Log Model (METODE "PAKSA" UPLOAD)
+        # Langkah 1: Simpan model secara lokal dulu (Generate MLmodel, conda.yaml, dll)
+        temp_model_dir = "temp_model_tuned"
+        if os.path.exists(temp_model_dir):
+            shutil.rmtree(temp_model_dir)
+            
         signature = infer_signature(X_train, predictions)
-        mlflow.sklearn.log_model(best_model, "model", signature=signature)
+        mlflow.sklearn.save_model(best_model, temp_model_dir, signature=signature)
         
-        print("[SUCCESS] Tuning selesai. Struktur artefak disesuaikan dengan target.")
+        # Langkah 2: Upload FOLDER tersebut menggunakan log_artifacts (jamak)
+        # Ini memaksa MLflow menganggapnya sebagai kumpulan file biasa, yang lebih sukses terkirim.
+        mlflow.log_artifacts(temp_model_dir, artifact_path="model")
+        
+        print("[SUCCESS] Tuning selesai. Folder 'model' dipaksa upload via log_artifacts.")
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
