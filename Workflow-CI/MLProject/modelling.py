@@ -13,6 +13,9 @@ from sklearn.metrics import accuracy_score, f1_score
 from sklearn.model_selection import train_test_split
 from mlflow.models.signature import infer_signature
 
+# Setup Environment Vars for DagsHub (Explicit Fallback)
+os.environ["MLFLOW_TRACKING_URI"] = os.getenv("MLFLOW_TRACKING_URI", "https://dagshub.com/AdamMunawar/SMSML_Muhammad-Adam-Sirojuddin-Munawar.mlflow")
+
 def train_model(data_dir, n_estimators, max_depth):
     print(f"[INFO] Memulai Training. Folder Data: {data_dir}")
     
@@ -20,12 +23,10 @@ def train_model(data_dir, n_estimators, max_depth):
     local_output_dir = "local_artifacts"
     os.makedirs(local_output_dir, exist_ok=True)
 
-    # dagshub.init(repo_owner='AdamMunawar', 
-    #              repo_name='SMSML_Muhammad-Adam-Sirojuddin-Munawar', 
-    #              mlflow=True)
-
-    tracking_uri = os.getenv("MLFLOW_TRACKING_URI", "https://dagshub.com/AdamMunawar/SMSML_Muhammad-Adam-Sirojuddin-Munawar.mlflow")
+    # Set Tracking URI
+    tracking_uri = os.environ["MLFLOW_TRACKING_URI"]
     mlflow.set_tracking_uri(tracking_uri)
+    print(f"[INFO] Tracking URI: {tracking_uri}")
     
     # --- LOAD DATA ---
     try:
@@ -40,7 +41,10 @@ def train_model(data_dir, n_estimators, max_depth):
 
     # --- TRAINING & TRACKING ---
     print("[INFO] Memulai MLflow Run...")
-    with mlflow.start_run():
+    
+    with mlflow.start_run() as run:
+        # DEBUG: Print lokasi penyimpanan artifact
+        print(f"[DEBUG] Artifact URI: {mlflow.get_artifact_uri()}")
         
         # A. Log Parameter
         mlflow.log_param("n_estimators", n_estimators)
@@ -78,14 +82,14 @@ def train_model(data_dir, n_estimators, max_depth):
 
         # F. Log Model & SIMPAN RUN ID 
         signature = infer_signature(X_train, predictions)
+        # Log model ke folder bernama "model" di S3
         mlflow.sklearn.log_model(clf, "model", signature=signature)
         
-        run = mlflow.active_run()
-        if run:
-             run_id = run.info.run_id
-             with open("last_run_id.txt", "w") as f:
-                 f.write(run_id)
-             print(f"[CI-CD] Run ID disimpan ke last_run_id.txt: {run_id}")
+        # Simpan Run ID
+        run_id = run.info.run_id
+        with open("last_run_id.txt", "w") as f:
+            f.write(run_id)
+        print(f"[CI-CD] Run ID disimpan ke last_run_id.txt: {run_id}")
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
