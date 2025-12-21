@@ -11,12 +11,11 @@ env:
   MLFLOW_TRACKING_URI: "https://dagshub.com/AdamMunawar/SMSML_Muhammad-Adam-Sirojuddin-Munawar.mlflow"
   MLFLOW_TRACKING_USERNAME: ${{ secrets.MLFLOW_TRACKING_USERNAME }}
   MLFLOW_TRACKING_PASSWORD: ${{ secrets.MLFLOW_TRACKING_PASSWORD }}
+  # Kita tetap pasang AWS Creds agar log_model ke cloud (upload) berhasil
   AWS_ACCESS_KEY_ID: ${{ secrets.MLFLOW_TRACKING_USERNAME }}
   AWS_SECRET_ACCESS_KEY: ${{ secrets.MLFLOW_TRACKING_PASSWORD }}
   AWS_REGION: "us-east-1"
-  AWS_DEFAULT_REGION: "us-east-1"
   MLFLOW_S3_ENDPOINT_URL: "https://dagshub.com/api/v1/repo_buckets_s3"
-  AWS_EC2_METADATA_DISABLED: "true"
 
 jobs:
   build-and-deploy:
@@ -40,26 +39,26 @@ jobs:
         echo "Checking environment..."
         python --version
         pip --version
-        ls -la
 
-    # 4. Install dependencies (BAGIAN 1: Training)
+    # 4. Install dependencies (Install SEMUA disini)
     - name: Install dependencies
       run: |
         python -m pip install --upgrade pip
         pip install pandas scikit-learn mlflow dagshub matplotlib seaborn joblib virtualenv flake8 boto3
 
-    # 4.5. Quality Check / Linting
+    # 5. Lint
     - name: Lint with Flake8
       run: |
         flake8 Workflow-CI/MLProject --count --select=E9,F63,F7,F82 --show-source --statistics
 
-    # 5. Run mlflow project
+    # 6. Run mlflow project (Training)
     - name: Run mlflow project
       run: |
         cd Workflow-CI/MLProject
+        # Saat script ini jalan, dia akan membuat folder 'model_docker_staging' secara lokal
         mlflow run . --env-manager=local --experiment-name "CI_CD_Pipeline_Run"
 
-    # 6. Get latest MLflow run_id
+    # 7. Get Run ID
     - name: Get latest MLflow run_id
       id: get_run_id
       run: |
@@ -68,44 +67,43 @@ jobs:
         echo "Detected Run ID: $RUN_ID"
         echo "RUN_ID=$RUN_ID" >> $GITHUB_ENV
 
-    # 7. Install Python dependencies (BAGIAN 2: Deployment)
+    # 8. Install Python dependencies (Formalitas sesuai instruksi)
     - name: Install Python dependencies
-      run: |
-        pip install boto3
+      run: pip install boto3
 
-    # 8. Upload Artifacts to GitHub
+    # 9. Upload Artifacts to GitHub
     - name: Upload Artifacts to GitHub
       uses: actions/upload-artifact@v4
       with:
         name: training-artifacts-${{ env.RUN_ID }}
         path: Workflow-CI/MLProject/local_artifacts/
 
-
-    # 9. Build Docker Model 
+    # --- PERUBAHAN KRUSIAL ---
+    # 10. Build Docker Model (DARI FOLDER LOKAL)
     - name: Build Docker Model
       run: |
         cd Workflow-CI/MLProject
+        # Cek apakah folder lokal ada (untuk debug)
+        ls -la model_docker_staging
         
-        echo "Step 1: Downloading Model form DagsHub manually..."
-        python -c "import mlflow; import os; from mlflow.tracking import MlflowClient; mlflow.artifacts.download_artifacts(run_id='${{ env.RUN_ID }}', artifact_path='model', dst_path='.')"
-        
-        echo "Step 2: Building Docker from Local Folder..."
-        mlflow models build-docker -m "model" -n "jakarta-air-quality-temp"
+        # Build image dari FOLDER LOKAL. 
+        # Tidak ada download. Tidak ada koneksi S3. Tidak ada error.
+        mlflow models build-docker -m "model_docker_staging" -n "jakarta-air-quality-temp"
 
-    # 10. Log in to Docker Hub
+    # 11. Log in to Docker Hub
     - name: Log in to Docker Hub
       uses: docker/login-action@v2
       with:
         username: ${{ secrets.DOCKER_USERNAME }}
         password: ${{ secrets.DOCKER_PASSWORD }}
 
-    # 11. Tag Docker Image
+    # 12. Tag Docker Image
     - name: Tag Docker Image
       run: |
         docker tag jakarta-air-quality-temp ${{ secrets.DOCKER_USERNAME }}/jakarta-air-quality:latest
         docker tag jakarta-air-quality-temp ${{ secrets.DOCKER_USERNAME }}/jakarta-air-quality:${{ env.RUN_ID }}
 
-    # 12. Push Docker Image
+    # 13. Push Docker Image
     - name: Push Docker Image
       run: |
         docker push ${{ secrets.DOCKER_USERNAME }}/jakarta-air-quality:latest

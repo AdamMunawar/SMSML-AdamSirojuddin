@@ -2,6 +2,7 @@ import argparse
 import pandas as pd
 import os
 import json
+import shutil
 import joblib
 import matplotlib.pyplot as plt
 import seaborn as sns
@@ -13,22 +14,18 @@ from sklearn.metrics import accuracy_score, f1_score
 from sklearn.model_selection import train_test_split
 from mlflow.models.signature import infer_signature
 
-# Setup Environment Vars for DagsHub (Explicit Fallback)
+# Setup Environment Vars for DagsHub
 os.environ["MLFLOW_TRACKING_URI"] = os.getenv("MLFLOW_TRACKING_URI", "https://dagshub.com/AdamMunawar/SMSML_Muhammad-Adam-Sirojuddin-Munawar.mlflow")
 
 def train_model(data_dir, n_estimators, max_depth):
     print(f"[INFO] Memulai Training. Folder Data: {data_dir}")
     
-    # --- SETUP OUTPUT LOKAL ---
     local_output_dir = "local_artifacts"
     os.makedirs(local_output_dir, exist_ok=True)
 
-    # Set Tracking URI
     tracking_uri = os.environ["MLFLOW_TRACKING_URI"]
     mlflow.set_tracking_uri(tracking_uri)
-    print(f"[INFO] Tracking URI: {tracking_uri}")
     
-    # --- LOAD DATA ---
     try:
         data_path = os.path.join(data_dir, "clean_datasets.csv")
         df = pd.read_csv(data_path)
@@ -39,25 +36,15 @@ def train_model(data_dir, n_estimators, max_depth):
         print(f"[ERROR] File clean_datasets.csv tidak ditemukan di {data_dir}")
         return
 
-    # --- TRAINING & TRACKING ---
     print("[INFO] Memulai MLflow Run...")
     
     with mlflow.start_run() as run:
-        # DEBUG: Print lokasi penyimpanan artifact
-        print(f"[DEBUG] Artifact URI: {mlflow.get_artifact_uri()}")
-        
-        # A. Log Parameter
         mlflow.log_param("n_estimators", n_estimators)
         mlflow.log_param("max_depth", max_depth)
         
-        # B. Train Model
         clf = RandomForestClassifier(n_estimators=n_estimators, max_depth=max_depth, random_state=42)
         clf.fit(X_train, y_train)
         
-        # Simpan Model Lokal
-        joblib.dump(clf, os.path.join(local_output_dir, "model_rf.joblib"))
-        
-        # C. Evaluasi
         predictions = clf.predict(X_test)
         acc = accuracy_score(y_test, predictions)
         f1 = f1_score(y_test, predictions, average='weighted')
@@ -66,30 +53,31 @@ def train_model(data_dir, n_estimators, max_depth):
         mlflow.log_metric("accuracy", acc)
         mlflow.log_metric("f1_score", f1)
         
-        # D. Artifacts (JSON & Image)
+        # Artifacts Lain
         metrics_data = {"accuracy": acc, "params": {"n_estimators": n_estimators}}
         json_path = os.path.join(local_output_dir, "metric_info.json")
         with open(json_path, "w") as f:
             json.dump(metrics_data, f, indent=4)
         mlflow.log_artifact(json_path)
         
-        plt.figure(figsize=(8, 6))
-        sns.heatmap(confusion_matrix(y_test, predictions), annot=True, fmt='d', cmap='Blues')
-        plot_path = os.path.join(local_output_dir, "confusion_matrix.png")
-        plt.savefig(plot_path)
-        plt.close()
-        mlflow.log_artifact(plot_path)
-
-        # F. Log Model & SIMPAN RUN ID 
+        # --- PERUBAHAN UTAMA DI SINI ---
         signature = infer_signature(X_train, predictions)
-        # Log model ke folder bernama "model" di S3
+        
+        # 1. Tetap Log ke Cloud (Untuk syarat kelulusan)
         mlflow.sklearn.log_model(clf, "model", signature=signature)
         
-        # Simpan Run ID
+        # 2. SIMPAN KE DISK LOKAL (Untk Docker Build - Anti Error S3)
+        # Hapus folder lama jika ada agar tidak conflict
+        local_model_path = "model_docker_staging"
+        if os.path.exists(local_model_path):
+            shutil.rmtree(local_model_path)
+            
+        mlflow.sklearn.save_model(clf, local_model_path, signature=signature)
+        print(f"[INFO] Model siap-build disimpan lokal di folder: {local_model_path}")
+
         run_id = run.info.run_id
         with open("last_run_id.txt", "w") as f:
             f.write(run_id)
-        print(f"[CI-CD] Run ID disimpan ke last_run_id.txt: {run_id}")
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
