@@ -1,4 +1,4 @@
-name: CI/CD Pipeline (Training & Docker Deployment)
+name: CI/CD Pipeline (Training & Tuning)
 
 on:
   push:
@@ -8,96 +8,108 @@ on:
   workflow_dispatch:
 
 env:
+  # --- KONFIGURASI UTAMA ---
   MLFLOW_TRACKING_URI: "https://dagshub.com/AdamMunawar/SMSML_Muhammad-Adam-Sirojuddin-Munawar.mlflow"
   MLFLOW_TRACKING_USERNAME: ${{ secrets.MLFLOW_TRACKING_USERNAME }}
   MLFLOW_TRACKING_PASSWORD: ${{ secrets.MLFLOW_TRACKING_PASSWORD }}
-  AWS_ACCESS_KEY_ID: ${{ secrets.MLFLOW_TRACKING_USERNAME }}
+  
+  # --- PERBAIKAN S3 AUTH (Gunakan TOKEN untuk keduanya) ---
+  # Ini kunci agar folder 'model' berhasil di-upload
+  AWS_ACCESS_KEY_ID: ${{ secrets.MLFLOW_TRACKING_PASSWORD }}
   AWS_SECRET_ACCESS_KEY: ${{ secrets.MLFLOW_TRACKING_PASSWORD }}
   AWS_REGION: "us-east-1"
   MLFLOW_S3_ENDPOINT_URL: "https://dagshub.com/api/v1/repo_buckets_s3"
+  AWS_EC2_METADATA_DISABLED: "true"
 
 jobs:
   build-and-deploy:
     runs-on: ubuntu-latest
     
     steps:
-    # 1. Checkout Repository
+    # 1. Checkout
     - name: Checkout Repository
       uses: actions/checkout@v3
 
-    # 2. Set up Python 3.12
+    # 2. Setup Python
     - name: Set up Python 3.12
       uses: actions/setup-python@v4
       with:
         python-version: '3.12'
         cache: 'pip' 
 
-    # 3. Check Env
-    - name: Check Env
-      run: |
-        echo "Checking environment..."
-        python --version
-        pip --version
-
+    # 3. Install Dependencies
     - name: Install dependencies
       run: |
         python -m pip install --upgrade pip
         pip install pandas scikit-learn mlflow dagshub matplotlib seaborn joblib virtualenv flake8 boto3
 
-    # 5. Lint
+    # 4. Linting
     - name: Lint with Flake8
       run: |
         flake8 Workflow-CI/MLProject --count --select=E9,F63,F7,F82 --show-source --statistics
 
-    # 6. Run mlflow project (Training)
-    - name: Run mlflow project
+    # 5. Run Training Biasa (Modelling.py)
+    # Ini akan menghasilkan run bernama "RandomForest_Manual_Log" (atau Autolog)
+    - name: Run Standard Training
       run: |
         cd Workflow-CI/MLProject
-        mlflow run . --env-manager=local --experiment-name "CI_CD_Pipeline_Run"
+        # Jalankan script langsung dengan Python agar lebih kontrol
+        python modelling.py
 
-    # 7. Get Run ID
+    # 6. Run Tuning (Modelling_Tuning.py) - BAGIAN BARU
+    # Ini akan menghasilkan run bernama "RF_Hyperparameter_Tuning"
+    - name: Run Hyperparameter Tuning
+      run: |
+        cd Workflow-CI/MLProject
+        # Pastikan file modelling_tuning.py sudah Anda copy ke folder Workflow-CI/MLProject!
+        if [ -f "modelling_tuning.py" ]; then
+          python modelling_tuning.py
+        else
+          echo "File modelling_tuning.py tidak ditemukan di Workflow-CI/MLProject, melewati step ini."
+        fi
+
+    # 7. Get Run ID (Ambil dari Training Biasa untuk Docker)
     - name: Get latest MLflow run_id
       id: get_run_id
       run: |
         cd Workflow-CI/MLProject
+        # Pastikan modelling.py yang dijalankan terakhir menulis run_id ini
         RUN_ID=$(cat last_run_id.txt)
-        echo "Detected Run ID: $RUN_ID"
+        echo "Detected Run ID for Docker: $RUN_ID"
         echo "RUN_ID=$RUN_ID" >> $GITHUB_ENV
 
-    # 8. Install Python dependencies
-    - name: Install Python dependencies
+    # 8. Artifacts Setup
+    - name: Install Python dependencies for Docker
       run: pip install boto3
 
-    # 9. Upload Artifacts to GitHub
+    # 9. Upload Artifacts to GitHub (Backup)
     - name: Upload Artifacts to GitHub
       uses: actions/upload-artifact@v4
       with:
         name: training-artifacts-${{ env.RUN_ID }}
         path: Workflow-CI/MLProject/local_artifacts/
 
-
-    # 10. Build Docker Model 
+    # 10. Build Docker (Pakai Model Lokal dari Training Biasa)
     - name: Build Docker Model
       run: |
         cd Workflow-CI/MLProject
+        # Cek folder
         ls -la model_docker_staging
+        
+        # Build dari folder lokal
         mlflow models build-docker -m "model_docker_staging" -n "jakarta-air-quality-temp"
 
-    # 11. Log in to Docker Hub
+    # 11. Login Docker
     - name: Log in to Docker Hub
       uses: docker/login-action@v2
       with:
         username: ${{ secrets.DOCKER_USERNAME }}
         password: ${{ secrets.DOCKER_PASSWORD }}
 
-    # 12. Tag Docker Image
-    - name: Tag Docker Image
+    # 12. Push Docker
+    - name: Push Docker Image
       run: |
         docker tag jakarta-air-quality-temp ${{ secrets.DOCKER_USERNAME }}/jakarta-air-quality:latest
         docker tag jakarta-air-quality-temp ${{ secrets.DOCKER_USERNAME }}/jakarta-air-quality:${{ env.RUN_ID }}
-
-    # 13. Push Docker Image
-    - name: Push Docker Image
-      run: |
         docker push ${{ secrets.DOCKER_USERNAME }}/jakarta-air-quality:latest
         docker push ${{ secrets.DOCKER_USERNAME }}/jakarta-air-quality:${{ env.RUN_ID }}
