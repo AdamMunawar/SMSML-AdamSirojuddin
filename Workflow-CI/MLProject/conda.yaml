@@ -1,0 +1,15 @@
+name: jakarta_air_quality_env
+channels:
+  - conda-forge
+  - defaults
+dependencies:
+  - python=3.9
+  - pip
+  - pip:
+    - pandas
+    - scikit-learn
+    - mlflow
+    - dagshub
+    - matplotlib
+    - seaborn
+    - joblib

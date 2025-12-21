@@ -1,0 +1,36 @@
+version: '3.8'
+
+services:
+  # 1. Aplikasi Python (Exporter)
+  app-monitoring:
+    build: .
+    ports:
+      - "8000:8000"
+    container_name: python_exporter
+
+  # 2. Prometheus (Database Metriks)
+  prometheus:
+    image: prom/prometheus:latest
+    volumes:
+      - ./2.prometheus.yml:/etc/prometheus/prometheus.yml
+    ports:
+      - "9090:9090"
+    depends_on:
+      - app-monitoring
+
+  # 3. Grafana (Dashboard Visual)
+  grafana:
+    image: grafana/grafana:latest
+    ports:
+      - "3000:3000"
+    environment:
+      - GF_SMTP_ENABLED=true
+      - GF_SMTP_HOST=smtp.gmail.com:587
+      - GF_SMTP_USER=muhammadadam.005@gmail.com
+      # Gunakan "App Password", bukan password login biasa!
+      - GF_SMTP_PASSWORD=xrat edqr yvmt mjgf
+      - GF_SMTP_FROM_ADDRESS=muhammadadam.005@gmail.com
+      - GF_SMTP_FROM_NAME=Grafana-Monitoring
+      - GF_SMTP_SKIP_VERIFY=true
+    depends_on:
+      - prometheus
